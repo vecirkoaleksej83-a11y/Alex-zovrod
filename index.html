@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Standoff 2 Gold Run</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background: linear-gradient(135deg, #1a1a2e, #16213e);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Courier New', monospace;
+            touch-action: manipulation;
+        }
+
+        .game-container {
+            background: #0f0f1a;
+            border-radius: 20px;
+            padding: 20px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+            border: 2px solid #ffd700;
+        }
+
+        canvas {
+            display: block;
+            margin: 0 auto;
+            border-radius: 10px;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+            cursor: pointer;
+            background: #2a2a3a;
+        }
+
+        .info-panel {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 15px;
+            padding: 10px 20px;
+            background: #1e1e2e;
+            border-radius: 10px;
+            color: #ffd700;
+            font-weight: bold;
+            font-size: 20px;
+        }
+
+        .score-box, .best-box {
+            background: #000000aa;
+            padding: 8px 16px;
+            border-radius: 8px;
+        }
+
+        .controls {
+            margin-top: 15px;
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+        }
+
+        button {
+            background: #ffd700;
+            border: none;
+            font-size: 20px;
+            font-weight: bold;
+            padding: 10px 20px;
+            border-radius: 50px;
+            cursor: pointer;
+            font-family: monospace;
+            transition: 0.2s;
+            box-shadow: 0 4px 0 #aa8c00;
+        }
+
+        button:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px 0 #aa8c00;
+        }
+
+        .restart-btn {
+            background: #e94560;
+            color: white;
+            box-shadow: 0 4px 0 #8e2a3e;
+        }
+
+        @media (max-width: 700px) {
+            .info-panel { font-size: 14px; }
+            button { padding: 8px 16px; font-size: 18px; }
+            .game-container { padding: 10px; }
+        }
+    </style>
+</head>
+<body>
+<div>
+    <div class="game-container">
+        <canvas id="gameCanvas" width="600" height="400"></canvas>
+        <div class="info-panel">
+            <div class="score-box">💰 GOLD: <span id="scoreValue">0</span></div>
+            <div class="best-box">🏆 RECORD: <span id="bestValue">0</span></div>
+        </div>
+        <div class="controls">
+            <button id="leftBtn">◀ ЛЕВО</button>
+            <button id="rightBtn">ПРАВО ▶</button>
+            <button id="restartBtn" class="restart-btn">🔄 РЕСТАРТ</button>
+        </div>
+    </div>
+    <div style="text-align: center; margin-top: 15px; color: #aaa; font-size: 12px;">
+        ← → или A/D — движение | 4 полосы | Собирай GOLD!
+    </div>
+</div>
+
+<script>
+    (function(){
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        const LANES = 4;
+        const LANE_WIDTH = canvas.width / LANES;
+        const PLAYER_WIDTH = 38;
+        const PLAYER_HEIGHT = 38;
+        
+        let currentLane = 1;
+        let score = 0;
+        let bestScore = localStorage.getItem('standoffBest') ? parseInt(localStorage.getItem('standoffBest')) : 0;
+        let gameRunning = true;
+        let speed = 3.2;
+        let frame = 0;
+        let coins = [];
+        let obstacles = [];
+        let animationId = null;
+        
+        document.getElementById('bestValue').innerText = bestScore;
+        
+        function updateUI(){
+            document.getElementById('scoreValue').innerText = Math.floor(score);
+            if(score > bestScore){
+                bestScore = Math.floor(score);
+                localStorage.setItem('standoffBest', bestScore);
+                document.getElementById('bestValue').innerText = bestScore;
+            }
+        }
+        
+        function spawnCoin(){
+            let lane = Math.floor(Math.random() * LANES);
+            let x = lane * LANE_WIDTH + LANE_WIDTH/2 - 12;
+            coins.push({
+                x: x,
+                y: -20,
+                width: 24,
+                height: 24,
+                lane: lane
+            });
+        }
+        
+        function spawnObstacle(){
+            let lane = Math.floor(Math.random() * LANES);
+            let x = lane * LANE_WIDTH + LANE_WIDTH/2 - 20;
+            obstacles.push({
+                x: x,
+                y: -40,
+                width: 40,
+                height: 40,
+                lane: lane
+            });
+        }
+        
+        function updateObjects(){
+            for(let i=0; i<coins.length; i++){
+                coins[i].y += speed;
+                if(coins[i].y + coins[i].height > canvas.height - 70 && coins[i].y < canvas.height - 30){
+                    let playerX = currentLane * LANE_WIDTH + LANE_WIDTH/2 - PLAYER_WIDTH/2;
+                    let playerY = canvas.height - 70;
+                    if(coins[i].x + coins[i].width > playerX && coins[i].x < playerX + PLAYER_WIDTH){
+                        score += 10;
+                        updateUI();
+                        if(navigator.vibrate) navigator.vibrate(50);
+                        coins.splice(i,1);
+                        i--;
+                        continue;
+                    }
+                }
+                if(coins[i].y > canvas.height){
+                    coins.splice(i,1);
+                    i--;
+                }
+            }
+            
+            for(let i=0; i<obstacles.length; i++){
+                obstacles[i].y += speed;
+                if(obstacles[i].y + obstacles[i].height > canvas.height - 70 && obstacles[i].y < canvas.height - 30){
+                    let playerX = currentLane * LANE_WIDTH + LANE_WIDTH/2 - PLAYER_WIDTH/2;
+                    let playerY = canvas.height - 70;
+                    if(obstacles[i].x + obstacles[i].width > playerX && obstacles[i].x < playerX + PLAYER_WIDTH){
+                        gameRunning = false;
+                        return;
+                    }
+                }
+                if(obstacles[i].y > canvas.height){
+                    obstacles.splice(i,1);
+                    i--;
+                }
+            }
+        }
+        
+        function spawnManager(){
+            if(!gameRunning) return;
+            if(frame % 32 === 0) spawnCoin();
+            let obstacleRate = Math.max(48, 75 - Math.floor(speed * 2));
+            if(frame % obstacleRate === 0) spawnObstacle();
+        }
+        
+        function increaseDifficulty(){
+            if(!gameRunning) return;
+            if(speed < 9) speed += 0.002;
+        }
+        
+        function drawBackground(){
+            for(let i=0; i<=LANES; i++){
+                ctx.strokeStyle = '#ffd700aa';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(i*LANE_WIDTH, 0);
+                ctx.lineTo(i*LANE_WIDTH, canvas.height);
+                ctx.stroke();
+            }
+            ctx.fillStyle = '#1e1e2e';
+            ctx.fillRect(0, canvas.height-50, canvas.width, 50);
+        }
+        
+        function drawCoins(){
+            for(let coin of coins){
+                ctx.shadowBlur = 8;
+                ctx.shadowColor = '#ffaa00';
+                ctx.fillStyle = '#FFD966';
+                ctx.beginPath();
+                ctx.arc(coin.x + coin.width/2, coin.y + coin.height/2, coin.width/2, 0, Math.PI*2);
+                ctx.fill();
+                ctx.fillStyle = '#FFA500';
+                ctx.font = "bold 14 monospace";
+                ctx.fillText("G", coin.x+7, coin.y+18);
+                ctx.shadowBlur = 0;
+            }
+        }
+        
+        function drawObstacles(){
+            for(let obs of obstacles){
+                ctx.fillStyle = '#8B0000';
+                ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+                ctx.fillStyle = '#ff4444';
+                ctx.font = "bold 20 monospace";
+                ctx.fillText("⚔️", obs.x+10, obs.y+28);
+                ctx.fillStyle = 'white';
+                ctx.font = "bold 10 monospace";
+                ctx.fillText("DEF", obs.x+12, obs.y+18);
+            }
+        }
+        
+        function drawPlayer(){
+            let playerX = currentLane * LANE_WIDTH + LANE_WIDTH/2 - PLAYER_WIDTH/2;
+            let playerY = canvas.height - 70;
+            ctx.fillStyle = '#2E8B57';
+            ctx.fillRect(playerX, playerY, PLAYER_WIDTH, PLAYER_HEIGHT);
+            ctx.fillStyle = '#FFD700';
+            ctx.font = "bold 24 monospace";
+            ctx.fillText("🔫", playerX+8, playerY+28);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = "bold 10 monospace";
+            ctx.fillText("ATTACK", playerX+6, playerY+15);
+        }
+        
+        function drawGameOver(){
+            if(!gameRunning){
+                ctx.fillStyle = 'rgba(0,0,0,0.75)';
+                ctx.fillRect(0,0,canvas.width,canvas.height);
+                ctx.fillStyle = '#ffd700';
+                ctx.font = "bold 26 monospace";
+                ctx.fillText("GAME OVER", canvas.width/2-90, canvas.height/2-20);
+                ctx.fillStyle = 'white';
+                ctx.font = "16 monospace";
+                ctx.fillText("Нажми РЕСТАРТ", canvas.width/2-70, canvas.height/2+30);
+            }
+        }
+        
+        function moveLeft(){
+            if(!gameRunning) return;
+            if(currentLane > 0) currentLane--;
+        }
+        
+        function moveRight(){
+            if(!gameRunning) return;
+            if(currentLane < LANES-1) currentLane++;
+        }
+        
+        function restartGame(){
+            gameRunning = true;
+            score = 0;
+            speed = 3.2;
+            coins = [];
+            obstacles = [];
+            currentLane = 1;
+            frame = 0;
+            updateUI();
+        }
+        
+        function gameLoop(){
+            if(gameRunning){
+                frame++;
+                spawnManager();
+                updateObjects();
+                increaseDifficulty();
+            }
+            ctx.clearRect(0,0,canvas.width,canvas.height);
+            drawBackground();
+            drawCoins();
+            drawObstacles();
+            drawPlayer();
+            drawGameOver();
+            animationId = requestAnimationFrame(gameLoop);
+        }
+        
+        window.addEventListener('keydown', (e) => {
+            if(e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') moveLeft();
+            else if(e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') moveRight();
+            else if(e.key === 'r' || e.key === 'R') restartGame();
+        });
+        
+        document.getElementById('leftBtn').onclick = () => moveLeft();
+        document.getElementById('rightBtn').onclick = () => moveRight();
+        document.getElementById('restartBtn').onclick = () => restartGame();
+        
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            let rect = canvas.getBoundingClientRect();
+            let touchX = (e.touches[0].clientX - rect.left) * (canvas.width/rect.width);
+            if(touchX < canvas.width/2) moveLeft();
+            else moveRight();
+        });
+        
+        restartGame();
+        gameLoop();
+    })();
+</script>
+</body>
+</html>
